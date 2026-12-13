@@ -6,6 +6,18 @@ Every merge to `main` deploys the site, so every merge that changes more than do
 
 Dates are the day a release reached the site, in UTC. Releases before 0.3.0 were numbered afterwards, one per deploy of this fork.
 
+## [0.4.0] - 2026-12-13 - Live from the SP on the cheat sheet
+
+Connect the SP-404 over MIDI right on the cheat sheet, not only in Lessons: the drawing lights the pads you play, and a new **Live from the SP** panel under it shows DJ mode, the effect knobs and the looper as you use them. ([#5](https://github.com/gustavares/sp404mk2cheatsheet/pull/5))
+
+### Added
+
+- **Connect SP-404** under the drawing. Pads light as you hit them, and in DJ mode the play, return, SYNC, CUE, BEND and BPM pads light too. BEND, BPM and return stay lit while you hold them.
+- The CTRL 1–3 knobs on the drawing turn to the values the SP reports, with a ring that shows how far.
+- **DJ mode** readouts: CH1, CH2 and pattern sequencer levels, the crossfader as CH1:CH2, playing or paused, SYNC and CUE, and the buttons held right now.
+- **Effect knobs**: Ctrl 1–6 for BUS 1–4 and INPUT, as the SP reports them.
+- **Looper**: sampling or stopped, the CTRL 3 value, and the last action (DEL, overdub, UNDO, REDO, EXIT, tempo reset). The MIDI chart only lists these in a footnote, so they may not show up on every unit.
+
 ## [0.3.1] - 2026-12-13 - Listening stops when you stop it
 
 **Listen to the SP** in Lessons no longer says it's listening after you stop it, or after the SP is unplugged while its input is still opening or switching. ([#4](https://github.com/gustavares/sp404mk2cheatsheet/pull/4))

@@ -12,10 +12,12 @@
 		type TipTier
 	} from '#lib/types.js';
 	import Faceplate from '#lib/components/Faceplate.svelte';
+	import LiveMirror from '#lib/components/LiveMirror.svelte';
 	import Lessons from '#lib/components/Lessons.svelte';
 	import TipCard from '#lib/components/TipCard.svelte';
 	import Keycap from '#lib/components/Keycap.svelte';
 	import { pinnedStore } from '#lib/stores/pinned.svelte.js';
+	import { midiStore } from '#lib/stores/midi.svelte.js';
 	import { uiStore } from '#lib/stores/ui.svelte.js';
 	import { Star, Printer, SlidersHorizontal, Plus, Sparkles, Layers } from '@lucide/svelte';
 
@@ -449,7 +451,10 @@
 						onToggleButton={toggleHardwareButton}
 						onClearButtons={() => (activeButtons = [])}
 						onClearSelectedTip={() => (selectedTipId = null)}
+						liveButtons={midiStore.liveButtons}
+						knobValues={midiStore.mirror.knobs}
 					/>
+					<LiveMirror />
 					<div class="mobile-panel-bar">
 						<a href="#results-heading" class="mobile-jump-link">
 							View {filteredTips.length}
