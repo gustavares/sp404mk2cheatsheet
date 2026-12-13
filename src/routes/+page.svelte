@@ -13,6 +13,7 @@
 	} from '#lib/types.js';
 	import Faceplate from '#lib/components/Faceplate.svelte';
 	import LiveMirror from '#lib/components/LiveMirror.svelte';
+	import Visualizer from '#lib/components/Visualizer.svelte';
 	import Lessons from '#lib/components/Lessons.svelte';
 	import TipCard from '#lib/components/TipCard.svelte';
 	import Keycap from '#lib/components/Keycap.svelte';
@@ -455,6 +456,7 @@
 						knobValues={midiStore.mirror.knobs}
 					/>
 					<LiveMirror />
+					<Visualizer />
 					<div class="mobile-panel-bar">
 						<a href="#results-heading" class="mobile-jump-link">
 							View {filteredTips.length}

@@ -18,6 +18,7 @@ export class FakeNode {
 		context.nodes.push(this);
 	}
 
+	/** A splitter's output index is ignored: the tests follow paths, not channels. */
 	connect<T extends FakeNode>(destination: T): T {
 		this.outputs.add(destination);
 		destination.inputs.add(this);
@@ -39,17 +40,27 @@ export class FakeNode {
 	}
 }
 
-/** Hears silence: the meter reads zero. */
+/** Hears silence: the meter reads zero and every frequency bin is −Infinity dB. */
 export class FakeAnalyser extends FakeNode {
 	fftSize = 2048;
 	smoothingTimeConstant = 0.8;
+	minDecibels = -100;
+	maxDecibels = -30;
 
 	constructor(context: FakeAudioContext) {
 		super(context, 'analyser');
 	}
 
+	get frequencyBinCount(): number {
+		return this.fftSize / 2;
+	}
+
 	getFloatTimeDomainData(buffer: Float32Array) {
 		buffer.fill(0);
+	}
+
+	getFloatFrequencyData(buffer: Float32Array) {
+		buffer.fill(-Infinity);
 	}
 }
 
@@ -103,6 +114,10 @@ export class FakeAudioContext {
 
 	createMediaStreamSource(stream: FakeStream) {
 		return new FakeStreamSource(this, stream);
+	}
+
+	createChannelSplitter() {
+		return new FakeNode(this, 'splitter');
 	}
 
 	resume() {

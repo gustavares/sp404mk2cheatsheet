@@ -1,9 +1,10 @@
 /**
- * Opt-in audio input for lesson steps that are waiting to hear the SP.
+ * Opt-in audio input for lesson steps that are waiting to hear the SP, and for the Visualizer.
  *
- * Nothing is requested until `start()` runs from a click. The input feeds one AnalyserNode
- * and is never connected to the speakers. Echo cancellation, noise suppression, and auto
- * gain are off so the meter sees the SP, not the browser's idea of a phone call.
+ * Nothing is requested until `start()` runs from a click. The input feeds AnalyserNodes only
+ * (the lesson meter's, and the Visualizer's scope, spectrum and left/right pair) and is never
+ * connected to the speakers. Echo cancellation, noise suppression, and auto gain are off so the
+ * analysers see the SP, not the browser's idea of a phone call.
  */
 import { sustainedAbove, tempoHint, type LevelSample } from '#lib/sense/level.js';
 
@@ -24,6 +25,12 @@ export interface AudioDeviceInfo {
 
 const SP_DEVICE_LABEL = /sp-?\s?404/i;
 const FFT = 2048;
+/** Time-domain buffer for the oscilloscope and pitch detection (~0.34 s at 48 kHz). */
+export const SCOPE_FFT_SIZE = 16384;
+/** Frequency analysis for the spectrum and spectrogram (~5.9 Hz bins at 48 kHz). */
+export const SPECTRUM_FFT_SIZE = 8192;
+export const MIN_DECIBELS = -100;
+export const MAX_DECIBELS = -10;
 
 class AudioInputStore {
 	status = $state<AudioStatus>('idle');
@@ -39,11 +46,21 @@ class AudioInputStore {
 	confirmSerial = $state(0);
 	/** BPM only when recent onsets agree. Otherwise null — no guess. */
 	tempoBpm = $state<number | null>(null);
+	sampleRate = $state(0);
+	/** What the browser reports for the open input (2 for stereo), or 0 when it doesn't say. */
+	channelCount = $state(0);
+
+	/** Read by the Visualizer every frame (deliberately not reactive). */
+	scope: AnalyserNode | null = null;
+	spectrum: AnalyserNode | null = null;
+	/** Left and right channels on their own, for the stereo view. */
+	stereo: { left: AnalyserNode; right: AnalyserNode } | null = null;
 
 	#ctx: AudioContext | null = null;
 	#stream: MediaStream | null = null;
 	#source: MediaStreamAudioSourceNode | null = null;
 	#analyser: AnalyserNode | null = null;
+	#splitter: ChannelSplitterNode | null = null;
 	#timer: ReturnType<typeof setInterval> | null = null;
 	#generation = 0;
 	#samples: LevelSample[] = [];
@@ -55,6 +72,10 @@ class AudioInputStore {
 
 	get isRunning(): boolean {
 		return this.status === 'running';
+	}
+
+	get spSelected(): boolean {
+		return SP_DEVICE_LABEL.test(this.deviceLabel);
 	}
 
 	/**
@@ -129,6 +150,15 @@ class AudioInputStore {
 		this.#timer = null;
 		this.#analyser?.disconnect();
 		this.#analyser = null;
+		this.scope?.disconnect();
+		this.spectrum?.disconnect();
+		this.#splitter?.disconnect();
+		this.stereo?.left.disconnect();
+		this.stereo?.right.disconnect();
+		this.scope = null;
+		this.spectrum = null;
+		this.#splitter = null;
+		this.stereo = null;
 		if (this.#ctx && this.#ctx.state !== 'closed') void this.#ctx.close();
 		this.#ctx = null;
 		this.status = 'idle';
@@ -139,6 +169,8 @@ class AudioInputStore {
 		this.level = 0;
 		this.hot = false;
 		this.tempoBpm = null;
+		this.sampleRate = 0;
+		this.channelCount = 0;
 	}
 
 	async #openStream(deviceId?: string) {
@@ -175,12 +207,38 @@ class AudioInputStore {
 			this.#analyser.fftSize = FFT;
 			this.#analyser.smoothingTimeConstant = 0.2;
 		}
-		// Analyser only. Never connected to ctx.destination, so nothing comes out of the speakers.
+		if (!this.scope) {
+			this.scope = ctx.createAnalyser();
+			this.scope.fftSize = SCOPE_FFT_SIZE;
+			this.scope.smoothingTimeConstant = 0;
+		}
+		if (!this.spectrum) {
+			this.spectrum = ctx.createAnalyser();
+			this.spectrum.fftSize = SPECTRUM_FFT_SIZE;
+			this.spectrum.minDecibels = MIN_DECIBELS;
+			this.spectrum.maxDecibels = MAX_DECIBELS;
+			this.spectrum.smoothingTimeConstant = 0.6;
+		}
+		if (!this.#splitter || !this.stereo) {
+			const left = ctx.createAnalyser();
+			const right = ctx.createAnalyser();
+			left.fftSize = right.fftSize = 2048;
+			left.smoothingTimeConstant = right.smoothingTimeConstant = 0;
+			this.#splitter = ctx.createChannelSplitter(2);
+			this.#splitter.connect(left, 0);
+			this.#splitter.connect(right, 1);
+			this.stereo = { left, right };
+		}
+		// Analysers only. Never connected to ctx.destination, so nothing comes out of the speakers.
 		this.#source.connect(this.#analyser);
+		this.#source.connect(this.scope);
+		this.#source.connect(this.spectrum);
+		this.#source.connect(this.#splitter);
 		// Named along with the connection, before any wait, so the store never names another input.
 		const settings = track?.getSettings() ?? {};
 		this.deviceId = settings.deviceId ?? deviceId ?? '';
 		this.deviceLabel = track?.label ?? '';
+		this.channelCount = settings.channelCount ?? 0;
 		if (ctx.state === 'suspended') {
 			try {
 				await ctx.resume();
@@ -192,6 +250,7 @@ class AudioInputStore {
 			if (this.#stream !== stream) return;
 		}
 
+		this.sampleRate = ctx.sampleRate;
 		this.status = 'running';
 		this.message = '';
 		this.#ensureMeter();

@@ -1,7 +1,7 @@
 /**
- * The lesson audio store on a fake Web Audio graph (testing/webaudio.ts). It listens to the SP
- * without ever reaching the speakers, and whatever order Listen, Stop, a switch between inputs
- * and an unplug come in, it never claims to listen to an input that isn't connected.
+ * The audio store (lessons and the Visualizer) on a fake Web Audio graph (testing/webaudio.ts). It
+ * listens to the SP without ever reaching the speakers, and whatever order Listen, Stop, a switch
+ * between inputs and an unplug come in, it never claims to listen to an input that isn't connected.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -11,7 +11,8 @@ import {
 	fakeMediaDevices,
 	reaches,
 	type FakeDevice,
-	type FakeMediaOptions
+	type FakeMediaOptions,
+	type FakeNode
 } from '#lib/testing/webaudio.js';
 
 /** A fresh store with these devices plugged in. */
@@ -57,6 +58,43 @@ describe('listening', () => {
 		expect(audioStore.deviceLabel).toBe(SP_INPUT.label);
 		expect(audioStore.devices.map((d) => d.deviceId)).toEqual(['sp', 'mic']);
 		expect(reaches(input!, speakers)).toBe(false);
+	});
+
+	it('feeds the Visualizer’s analysers, and none of them reaches the speakers', async () => {
+		const { audioStore, graph } = await setup();
+		await audioStore.start();
+		const { input, speakers } = graph();
+		const { scope, spectrum, stereo } = audioStore;
+		expect(scope?.fftSize).toBe(16384);
+		expect(spectrum?.fftSize).toBe(8192);
+		expect(audioStore.sampleRate).toBe(48000);
+		expect(audioStore.channelCount).toBe(2);
+		expect(audioStore.spSelected).toBe(true);
+		for (const node of [scope, spectrum, stereo?.left, stereo?.right]) {
+			expect(reaches(input!, node as unknown as FakeNode)).toBe(true);
+		}
+		expect(reaches(input!, speakers)).toBe(false);
+	});
+
+	it('knows when the open input isn’t the SP', async () => {
+		const { audioStore } = await setup();
+		await audioStore.start();
+		await audioStore.selectDevice(MIC_INPUT.deviceId);
+		expect(audioStore.spSelected).toBe(false);
+	});
+
+	it('drops the Visualizer’s analysers on Stop', async () => {
+		const { audioStore, graph } = await setup();
+		await audioStore.start();
+		const { ctx } = graph();
+		audioStore.stop();
+		expect(audioStore.scope).toBeNull();
+		expect(audioStore.spectrum).toBeNull();
+		expect(audioStore.stereo).toBeNull();
+		expect(audioStore.sampleRate).toBe(0);
+		expect(audioStore.channelCount).toBe(0);
+		expect(audioStore.spSelected).toBe(false);
+		for (const node of ctx.nodes) expect(node.outputs.size).toBe(0);
 	});
 
 	it('switches to the SP once names are visible, when the browser hid them', async () => {
