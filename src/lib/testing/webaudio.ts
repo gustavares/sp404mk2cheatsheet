@@ -40,6 +40,34 @@ export class FakeNode {
 	}
 }
 
+/** An AudioParam that remembers what was scheduled on it. */
+export class FakeParam {
+	value: number;
+	readonly automation: { value: number; time: number; timeConstant: number }[] = [];
+
+	constructor(value: number) {
+		this.value = value;
+	}
+
+	setTargetAtTime(value: number, time: number, timeConstant: number): this {
+		this.automation.push({ value, time, timeConstant });
+		return this;
+	}
+
+	/** Where the level is heading: the newest target, or the value when nothing is scheduled. */
+	get target(): number {
+		return this.automation.at(-1)?.value ?? this.value;
+	}
+}
+
+export class FakeGain extends FakeNode {
+	readonly gain = new FakeParam(1);
+
+	constructor(context: FakeAudioContext) {
+		super(context, 'gain');
+	}
+}
+
 /** Hears silence: the meter reads zero and every frequency bin is −Infinity dB. */
 export class FakeAnalyser extends FakeNode {
 	fftSize = 2048;
@@ -85,6 +113,7 @@ export class FakeAudioContext {
 
 	state: AudioContextState;
 	readonly sampleRate = 48000;
+	currentTime = 0;
 	readonly options: AudioContextOptions;
 	/** Every node created on this context, oldest first. */
 	readonly nodes: FakeNode[] = [];
@@ -110,6 +139,10 @@ export class FakeAudioContext {
 
 	createAnalyser() {
 		return new FakeAnalyser(this);
+	}
+
+	createGain() {
+		return new FakeGain(this);
 	}
 
 	createMediaStreamSource(stream: FakeStream) {
@@ -178,6 +211,18 @@ export const MIC_INPUT: FakeDevice = {
 	deviceId: 'mic',
 	kind: 'audioinput',
 	label: 'Built-in Microphone'
+};
+/** Chrome and Edge list the output the computer plays through as "Default - <name>". */
+export const SPEAKERS_OUTPUT: FakeDevice = {
+	deviceId: 'default',
+	kind: 'audiooutput',
+	label: 'Default - Built-in Speakers'
+};
+/** The SP as the computer's sound output, named as the manual's macOS steps do (p. 103). */
+export const SP_OUTPUT: FakeDevice = {
+	deviceId: 'default',
+	kind: 'audiooutput',
+	label: 'Default - SP-404MKII-OUT'
 };
 
 export class FakeTrack {

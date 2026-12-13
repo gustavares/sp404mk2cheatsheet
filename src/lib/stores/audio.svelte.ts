@@ -1,11 +1,16 @@
 /**
  * Opt-in audio input for lesson steps that are waiting to hear the SP, and for the Visualizer.
  *
- * Nothing is requested until `start()` runs from a click. The input feeds AnalyserNodes only
- * (the lesson meter's, and the Visualizer's scope, spectrum and left/right pair) and is never
- * connected to the speakers. Echo cancellation, noise suppression, and auto gain are off so the
- * analysers see the SP, not the browser's idea of a phone call.
+ * Nothing is requested until `start()` runs from a click. The input feeds AnalyserNodes (the
+ * lesson meter's, and the Visualizer's scope, spectrum and left/right pair). It reaches the
+ * speakers only through Monitor (`setMonitor`, audio/monitor.ts), which is off whenever listening
+ * starts and plays only an input named SP-404. Unlike the S-1, the SP can send what the computer
+ * plays into it back out of its USB audio (with EXT SOURCE lit, USB In mixes it into the SP's
+ * output; manual pp. 103 and 114), so Monitor also stays silent while the computer's sound output
+ * is the SP itself, where the browser says so. Echo cancellation, noise suppression, and auto
+ * gain are off so the analysers see the SP, not the browser's idea of a phone call.
  */
+import { MonitorRoute } from '#lib/audio/monitor.js';
 import { sustainedAbove, tempoHint, type LevelSample } from '#lib/sense/level.js';
 
 export type AudioStatus =
@@ -32,6 +37,26 @@ export const SPECTRUM_FFT_SIZE = 8192;
 export const MIN_DECIBELS = -100;
 export const MAX_DECIBELS = -10;
 
+function inputsOf(all: MediaDeviceInfo[]): AudioDeviceInfo[] {
+	return all
+		.filter(
+			(device) =>
+				device.kind === 'audioinput' &&
+				device.deviceId !== 'default' &&
+				device.deviceId !== 'communications'
+		)
+		.map((device, index) => ({
+			deviceId: device.deviceId,
+			label: device.label || `Audio input ${index + 1}`
+		}));
+}
+
+/** Chrome and Edge list the output the computer plays through as "Default - <name>". */
+const defaultOutput = (all: MediaDeviceInfo[]) =>
+	all.find(
+		(device) => device.kind === 'audiooutput' && device.deviceId === 'default' && device.label
+	);
+
 class AudioInputStore {
 	status = $state<AudioStatus>('idle');
 	message = $state('');
@@ -49,6 +74,15 @@ class AudioInputStore {
 	sampleRate = $state(0);
 	/** What the browser reports for the open input (2 for stereo), or 0 when it doesn't say. */
 	channelCount = $state(0);
+	/**
+	 * Monitor: play the SP's input through this computer's audio output. Off whenever listening
+	 * starts, since you may already hear the SP on its PHONES or LINE OUT.
+	 */
+	monitor = $state(false);
+	/** The browser names the output it plays through (Chrome and Edge do), so `outputIsSP` holds. */
+	outputKnown = $state(false);
+	/** The computer's sound output is the SP itself: Monitor stays silent. */
+	outputIsSP = $state(false);
 
 	/** Read by the Visualizer every frame (deliberately not reactive). */
 	scope: AnalyserNode | null = null;
@@ -61,6 +95,8 @@ class AudioInputStore {
 	#source: MediaStreamAudioSourceNode | null = null;
 	#analyser: AnalyserNode | null = null;
 	#splitter: ChannelSplitterNode | null = null;
+	/** The input → speakers branch, made the first time Monitor plays. */
+	#monitorRoute: MonitorRoute | null = null;
 	#timer: ReturnType<typeof setInterval> | null = null;
 	#generation = 0;
 	#samples: LevelSample[] = [];
@@ -76,6 +112,11 @@ class AudioInputStore {
 
 	get spSelected(): boolean {
 		return SP_DEVICE_LABEL.test(this.deviceLabel);
+	}
+
+	/** The input is playing through the speakers: Monitor is on, it's the SP, and the output isn't. */
+	get monitoring(): boolean {
+		return this.monitor && this.status === 'running' && this.spSelected && !this.outputIsSP;
 	}
 
 	/**
@@ -128,6 +169,20 @@ class AudioInputStore {
 		}
 	}
 
+	/**
+	 * Turns Monitor on or off. Call it straight from the click: turning it on resumes the
+	 * AudioContext before anything else, while the browser still counts the click as permission to
+	 * play sound.
+	 */
+	setMonitor(on: boolean) {
+		const ctx = this.#ctx;
+		if (on && ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
+			void ctx.resume().catch(() => undefined);
+		}
+		this.monitor = on;
+		this.#routeMonitor();
+	}
+
 	/** Call when a lesson step opens, so a loop that is already playing does not confirm itself. */
 	arm(sustainMs = 600) {
 		this.#sustainMs = sustainMs;
@@ -142,6 +197,8 @@ class AudioInputStore {
 
 	stop() {
 		this.#generation++;
+		this.#monitorRoute?.close();
+		this.#monitorRoute = null;
 		this.#teardownStream();
 		if (typeof navigator !== 'undefined') {
 			navigator.mediaDevices?.removeEventListener('devicechange', this.#onDeviceChange);
@@ -171,6 +228,9 @@ class AudioInputStore {
 		this.tempoBpm = null;
 		this.sampleRate = 0;
 		this.channelCount = 0;
+		this.monitor = false;
+		this.outputKnown = false;
+		this.outputIsSP = false;
 	}
 
 	async #openStream(deviceId?: string) {
@@ -229,7 +289,8 @@ class AudioInputStore {
 			this.#splitter.connect(right, 1);
 			this.stereo = { left, right };
 		}
-		// Analysers only. Never connected to ctx.destination, so nothing comes out of the speakers.
+		// Analysers only: none of them is connected to ctx.destination. The speakers get the input
+		// only through Monitor's own branch (#routeMonitor, below).
 		this.#source.connect(this.#analyser);
 		this.#source.connect(this.scope);
 		this.#source.connect(this.spectrum);
@@ -254,7 +315,19 @@ class AudioInputStore {
 		this.status = 'running';
 		this.message = '';
 		this.#ensureMeter();
+		this.#routeMonitor();
 		await this.#refreshDevices();
+	}
+
+	/**
+	 * Connects Monitor's branch to the input while `monitoring` (made on first use, so with Monitor
+	 * off the graph is exactly as without it), and fades it out and disconnects it otherwise.
+	 */
+	#routeMonitor() {
+		const ctx = this.#ctx;
+		const input = this.monitoring ? this.#source : null;
+		if (ctx && input) (this.#monitorRoute ??= new MonitorRoute(ctx)).play(input);
+		else this.#monitorRoute?.play(null);
 	}
 
 	#ensureMeter() {
@@ -304,6 +377,7 @@ class AudioInputStore {
 	#teardownStream() {
 		this.#source?.disconnect();
 		this.#source = null;
+		this.#monitorRoute?.play(null);
 		if (this.#stream) {
 			for (const track of this.#stream.getTracks()) {
 				track.removeEventListener('ended', this.#onTrackEnded);
@@ -314,23 +388,20 @@ class AudioInputStore {
 	}
 
 	async #listInputs(): Promise<AudioDeviceInfo[]> {
-		const all = await navigator.mediaDevices.enumerateDevices();
-		return all
-			.filter(
-				(device) =>
-					device.kind === 'audioinput' &&
-					device.deviceId !== 'default' &&
-					device.deviceId !== 'communications'
-			)
-			.map((device, index) => ({
-				deviceId: device.deviceId,
-				label: device.label || `Audio input ${index + 1}`
-			}));
+		return inputsOf(await navigator.mediaDevices.enumerateDevices());
 	}
 
+	/** Lists the inputs, and checks where the computer plays sound, so Monitor never plays into the SP. */
 	async #refreshDevices(): Promise<AudioDeviceInfo[]> {
-		const list = await this.#listInputs();
-		if (this.status === 'running') this.devices = list;
+		const all = await navigator.mediaDevices.enumerateDevices();
+		const list = inputsOf(all);
+		if (this.status === 'running') {
+			this.devices = list;
+			const output = defaultOutput(all);
+			this.outputKnown = output !== undefined;
+			this.outputIsSP = output !== undefined && SP_DEVICE_LABEL.test(output.label);
+			this.#routeMonitor();
+		}
 		return list;
 	}
 
