@@ -74,31 +74,36 @@ class AudioInputStore {
 			return;
 		}
 
-		this.#ctx ??= new AudioContext({ latencyHint: 'interactive' });
+		// Stop drops the context and a later Listen makes a new one, so it also marks this start.
+		const ctx = (this.#ctx ??= new AudioContext({ latencyHint: 'interactive' }));
 		this.status = 'requesting';
 		this.message = 'Waiting for permission to hear the input…';
 		media.addEventListener('devicechange', this.#onDeviceChange);
 
 		try {
 			const known = await this.#listInputs();
+			if (this.#ctx !== ctx) return;
 			const sp = known.find((device) => SP_DEVICE_LABEL.test(device.label));
 			await this.#openStream(sp?.deviceId);
-			if (!sp) {
+			if (!sp && this.#ctx === ctx) {
 				const listed = await this.#refreshDevices();
 				const found = listed.find((device) => SP_DEVICE_LABEL.test(device.label));
-				if (found && found.deviceId !== this.deviceId) await this.#openStream(found.deviceId);
+				if (found && found.deviceId !== this.deviceId && this.#ctx === ctx) {
+					await this.#openStream(found.deviceId);
+				}
 			}
 		} catch (err) {
-			this.#fail(err);
+			if (this.#ctx === ctx) this.#fail(err);
 		}
 	}
 
 	async selectDevice(deviceId: string) {
 		if (!deviceId || this.status === 'idle') return;
+		const ctx = this.#ctx;
 		try {
 			await this.#openStream(deviceId);
 		} catch (err) {
-			this.#fail(err);
+			if (this.#ctx === ctx) this.#fail(err);
 		}
 	}
 
@@ -138,15 +143,22 @@ class AudioInputStore {
 
 	async #openStream(deviceId?: string) {
 		const generation = ++this.#generation;
-		const stream = await navigator.mediaDevices.getUserMedia({
-			audio: {
-				echoCancellation: false,
-				noiseSuppression: false,
-				autoGainControl: false,
-				channelCount: { ideal: 2 },
-				...(deviceId ? { deviceId: { exact: deviceId } } : {})
-			}
-		});
+		let stream: MediaStream;
+		try {
+			stream = await navigator.mediaDevices.getUserMedia({
+				audio: {
+					echoCancellation: false,
+					noiseSuppression: false,
+					autoGainControl: false,
+					channelCount: { ideal: 2 },
+					...(deviceId ? { deviceId: { exact: deviceId } } : {})
+				}
+			});
+		} catch (err) {
+			// A newer switch or Stop came while the browser asked: this answer no longer matters.
+			if (generation !== this.#generation) return;
+			throw err;
+		}
 		const ctx = this.#ctx;
 		if (generation !== this.#generation || !ctx) {
 			for (const track of stream.getTracks()) track.stop();
@@ -165,11 +177,21 @@ class AudioInputStore {
 		}
 		// Analyser only. Never connected to ctx.destination, so nothing comes out of the speakers.
 		this.#source.connect(this.#analyser);
-		if (ctx.state === 'suspended') await ctx.resume();
-
+		// Named along with the connection, before any wait, so the store never names another input.
 		const settings = track?.getSettings() ?? {};
 		this.deviceId = settings.deviceId ?? deviceId ?? '';
 		this.deviceLabel = track?.label ?? '';
+		if (ctx.state === 'suspended') {
+			try {
+				await ctx.resume();
+			} catch (err) {
+				if (this.#stream === stream) throw err;
+			}
+			// A newer switch, Stop or an unplug replaced this input while the context resumed (Stop
+			// closes the context, which rejects the resume in Chrome): leave things as they made them.
+			if (this.#stream !== stream) return;
+		}
+
 		this.status = 'running';
 		this.message = '';
 		this.#ensureMeter();
@@ -255,6 +277,7 @@ class AudioInputStore {
 
 	#onDeviceChange = async () => {
 		if (this.status === 'idle') return;
+		const ctx = this.#ctx;
 		try {
 			const list = await this.#refreshDevices();
 			if (
@@ -264,12 +287,16 @@ class AudioInputStore {
 				await this.#openStream(this.deviceId);
 			}
 		} catch (err) {
-			this.#fail(err);
+			if (this.#ctx === ctx) this.#fail(err);
 		}
 	};
 
+	/**
+	 * Only the connected input's track calls this (teardown removes the listener), and it can end
+	 * before the status says running: while the context resumes for it.
+	 */
 	#onTrackEnded = () => {
-		if (this.status !== 'running') return;
+		if (this.status === 'idle') return;
 		this.#teardownStream();
 		this.status = 'disconnected';
 		this.message = 'The input disconnected. Plug the SP back in, or pick another input.';

@@ -6,6 +6,17 @@ Every merge to `main` deploys the site, so every merge that changes more than do
 
 Dates are the day a release reached the site, in UTC. Releases before 0.3.0 were numbered afterwards, one per deploy of this fork.
 
+## [0.3.1] - 2026-12-13 - Listening stops when you stop it
+
+**Listen to the SP** in Lessons no longer says it's listening after you stop it, or after the SP is unplugged while its input is still opening or switching. ([#4](https://github.com/gustavares/sp404mk2cheatsheet/pull/4))
+
+### Fixed
+
+- Stopping while an input is opening or switching now stops for good: no error message afterwards, and the page doesn't open the SP again a moment later.
+- Unplugging the SP while its input is opening or switching shows it as disconnected, and listening picks up again by itself when you plug it back in. Before, the page could say **Listening** with nothing connected.
+- A newly picked input is named as soon as it's connected, and when two picks overlap, the newer one wins.
+- An answer to the browser's permission prompt that comes after you stopped no longer shows a "blocked" message.
+
 ## [0.3.0] - 2026-12-13 - What's new page
 
 The version pill in the header now shows the cheat sheet's own version and opens this release log. ([#3](https://github.com/gustavares/sp404mk2cheatsheet/pull/3))
