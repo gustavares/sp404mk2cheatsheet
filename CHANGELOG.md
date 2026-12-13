@@ -1,0 +1,44 @@
+# Changelog
+
+What changed in the Roland SP-404MKII Interactive Cheat Sheet, newest first. The site shows this file as its [What's new](https://gustavares.github.io/sp404mk2cheatsheet/changelog/) page, and the version pill in its header is the `version` in `package.json`.
+
+Every merge to `main` deploys the site, so every merge that changes more than documentation gets its own version and an entry here: run `npm run bump -- patch` (a fix), `minor` (a feature) or `major`, then fill in the entry it starts. `npm run check` fails until the two agree. Documentation-only changes need neither. The format is described in the [README](./README.md#releases).
+
+Dates are the day a release reached the site, in UTC. Releases before 0.3.0 were numbered afterwards, one per deploy of this fork.
+
+## [0.3.0] - 2026-12-13 - What's new page
+
+The version pill in the header now shows the cheat sheet's own version and opens this release log. ([#3](https://github.com/gustavares/sp404mk2cheatsheet/pull/3))
+
+### Added
+
+- **What's new** page with every release, its date, what changed and links to the pull request behind it. On a phone the versions are a row of chips; on a wide screen they're a list beside the notes.
+- A dot on the version pill when the site has changed since your last visit. Releases you haven't seen yet are marked **New**.
+- Release checks in `npm run check`: `package.json`, `package-lock.json` and the newest entry in `CHANGELOG.md` have to name the same version, and a branch that changes anything besides documentation has to bump it. `npm run bump -- minor` bumps the version and starts the entry.
+- Unit tests with Vitest (`npm test`), and a check on every pull request that runs `npm run check`, `npm run lint`, `npm test` and `npm run build`. The deploy to GitHub Pages runs the lint and the tests too.
+
+### Changed
+
+- The pill used to show `v5.50`, the SP-404MKII firmware the shortcuts are checked against, which is why it never changed. The firmware is now named in Menu & About.
+- All, My Sheet and Lessons take you back to the cheat sheet from other pages.
+- The MIDI note map and audio level checks that `npm run check:sense` ran are unit tests now.
+
+## [0.2.0] - 2026-11-27 - Lessons for the whole manual
+
+The lessons now cover the whole v5.50 manual, as a short core path with side lessons. ([#2](https://github.com/gustavares/sp404mk2cheatsheet/pull/2))
+
+### Added
+
+- **Normal mode**: a short core path for making a track, with side lessons for the rest of the manual.
+- **DJ mode**: the short core path to a first set, with a side lesson for every other documented DJ feature.
+- Side lessons never block the core path, and every lesson is also listed by manual chapter.
+
+## [0.1.0] - 2026-11-27 - Guided lessons for a first DJ set
+
+The first release of this fork of [cntrvsy/sp404mk2cheatsheet](https://github.com/cntrvsy/sp404mk2cheatsheet): the cheat sheet, and a new Lessons tab for a first DJ-mode set. ([#1](https://github.com/gustavares/sp404mk2cheatsheet/pull/1))
+
+### Added
+
+- The cheat sheet: 101 shortcuts, each checked against a verbatim quote from the Roland v5.50 Reference Manual, a clickable 1:1 faceplate that filters them, search that knows DAW and community slang, **My Sheet** with an ink-friendly print, and an offline app.
+- **Lessons**: nine short, hands-on lessons for a first DJ-mode set. Each step lights the controls to use on the faceplate and says what to press and what to listen for. Your progress stays in your browser.
+- **Connect SP-404** (Web MIDI, Chrome or Edge) and **Listen to the SP** (the audio input) can move a step on when the SP sends the matching pad, knob or DJ control, or when the loop is heard. Both are optional: Done / Next always works.
