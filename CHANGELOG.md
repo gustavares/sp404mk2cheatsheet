@@ -6,6 +6,17 @@ Every merge to `main` deploys the site, so every merge that changes more than do
 
 Dates are the day a release reached the site, in UTC. Releases before 0.3.0 were numbered afterwards, one per deploy of this fork.
 
+## [0.7.0] - 2026-12-13 - Record your sets
+
+The **Jam recorder**, under the visualizer, records the SP's USB audio for up to two hours, long enough for a DJ practice set. Play takes back on the page, or download them as 24-bit WAV. ([#8](https://github.com/gustavares/sp404mk2cheatsheet/pull/8))
+
+### Added
+
+- **Jam recorder** under **Audio from the SP**: **Record** takes the input you're listening to, with a timer, a level meter, a clipping warning and a live waveform. **Monitor** doesn't change what's recorded.
+- Takes run up to two hours. The audio is written as WAV while you play, so a long set doesn't fill the computer's memory.
+- Each take has a waveform to click or drag through, **Play**, and **Download WAV** (24-bit). Takes stay in this browser until you delete them, and deleting one asks first.
+- When you stop listening or the SP is unplugged, the take is saved up to that point. While a take records, the browser asks before the tab closes.
+
 ## [0.6.0] - 2026-12-13 - Hear the SP through your computer
 
 **Monitor**, next to the visualizer's input picker, plays the SP's USB audio through your computer's speakers or headphones. It starts off every time you listen, and stays silent when it could feed back. ([#7](https://github.com/gustavares/sp404mk2cheatsheet/pull/7))

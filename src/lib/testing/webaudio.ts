@@ -3,7 +3,8 @@
  * this). Nodes remember their connections, so a test can follow every path from the input to the
  * speakers; contexts resume and close like the browser's, and can hold a resume back to test what
  * happens while it waits. `fakeMediaDevices` stands in for `navigator.mediaDevices` with an SP, a
- * microphone, or both, and can hold the permission prompt open.
+ * microphone, or both, and can hold the permission prompt open. `FakeWorkletNode` stands in for
+ * the recorder's capture tap, and plays its audio thread.
  */
 
 export class FakeNode {
@@ -92,6 +93,35 @@ export class FakeAnalyser extends FakeNode {
 	}
 }
 
+/**
+ * An AudioWorkletNode (stub the global `AudioWorkletNode` with it). Its port keeps what it was
+ * sent; `post` sends a message from the audio thread, and a 'flush' is answered with 'done', as
+ * the capture tap does, while the context runs.
+ */
+export class FakeWorkletNode extends FakeNode {
+	readonly name: string;
+	readonly port = {
+		onmessage: null as ((event: { data: unknown }) => void) | null,
+		sent: [] as unknown[],
+		postMessage: (message: unknown) => {
+			this.port.sent.push(message);
+			if (message === 'flush' && this.context.state === 'running') {
+				queueMicrotask(() => this.post('done'));
+			}
+		}
+	};
+
+	constructor(context: FakeAudioContext, name: string) {
+		super(context, 'tap');
+		this.name = name;
+	}
+
+	/** A message from the audio thread: a block of samples, or 'done'. */
+	post(data: unknown) {
+		this.port.onmessage?.({ data });
+	}
+}
+
 export class FakeStreamSource extends FakeNode {
 	readonly mediaStream: FakeStream;
 
@@ -110,10 +140,14 @@ export class FakeAudioContext {
 	static startHold: Hold = null;
 	/** Every context created, oldest first (the test resets it). */
 	static instances: FakeAudioContext[] = [];
+	/** The sample rate of new contexts (the test resets it). */
+	static rate = 48000;
 
 	state: AudioContextState;
-	readonly sampleRate = 48000;
+	readonly sampleRate = FakeAudioContext.rate;
 	currentTime = 0;
+	/** Loads nothing: the capture tap's module is taken as read. */
+	readonly audioWorklet = { addModule: () => Promise.resolve() };
 	readonly options: AudioContextOptions;
 	/** Every node created on this context, oldest first. */
 	readonly nodes: FakeNode[] = [];

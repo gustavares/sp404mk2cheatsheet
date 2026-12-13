@@ -1,12 +1,14 @@
 /**
- * The audio store (lessons and the Visualizer) on a fake Web Audio graph (testing/webaudio.ts). It
- * listens to the SP without ever reaching the speakers, and whatever order Listen, Stop, a switch
- * between inputs and an unplug come in, it never claims to listen to an input that isn't connected.
+ * The audio store (lessons, the Visualizer and the jam recorder) on a fake Web Audio graph
+ * (testing/webaudio.ts). It listens to the SP without ever reaching the speakers, and whatever
+ * order Listen, Stop, a switch between inputs and an unplug come in, it never claims to listen to
+ * an input that isn't connected.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MONITOR_RELEASE_MS } from '#lib/audio/monitor.js';
 import {
 	FakeAudioContext,
+	FakeWorkletNode,
 	MIC_INPUT,
 	SP_INPUT,
 	SP_OUTPUT,
@@ -24,10 +26,12 @@ async function setup(devices: FakeDevice[] = [SP_INPUT, MIC_INPUT], options?: Fa
 	FakeAudioContext.instances = [];
 	FakeAudioContext.startState = 'running';
 	FakeAudioContext.startHold = null;
+	FakeAudioContext.rate = 48000;
 	const media = fakeMediaDevices(devices, options);
 	vi.stubGlobal('navigator', { mediaDevices: media });
 	vi.stubGlobal('window', { isSecureContext: true });
 	vi.stubGlobal('AudioContext', FakeAudioContext);
+	vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
 	const { audioStore } = await import('#lib/stores/audio.svelte.js');
 	/** The store's context, its live input node and the speakers. */
 	const graph = () => {
@@ -261,6 +265,93 @@ describe('Monitor', () => {
  * suspended. Whatever comes during those waits (Stop, a newer switch, an unplug), the store ends
  * up describing the input that's really connected, or none.
  */
+describe('capture taps (the jam recorder)', () => {
+	const none = { onBlock: () => undefined };
+	/** The newest capture tap made on a context. */
+	const tapOf = (ctx: FakeAudioContext) => ctx.nodesOf('tap').at(-1) as FakeWorkletNode;
+
+	it('records straight off the input, with no way to the speakers, while Monitor plays', async () => {
+		const { audioStore, graph } = await setup([SP_INPUT, MIC_INPUT, SPEAKERS_OUTPUT]);
+		await audioStore.start();
+		audioStore.setMonitor(true);
+		expect(await audioStore.startCapture(none)).not.toBeNull();
+		const { ctx, input, speakers } = graph();
+		const tap = tapOf(ctx);
+		expect(audioStore.monitoring).toBe(true);
+		expect(reaches(input!, speakers)).toBe(true);
+		expect([...tap.inputs]).toEqual([input]);
+		expect(tap.outputs.size).toBe(0);
+		expect(reaches(tap, speakers)).toBe(false);
+	});
+
+	it('hands over each block in order, and Stop waits for the audio thread to flush', async () => {
+		const { audioStore, graph } = await setup();
+		await audioStore.start();
+		const blocks: Float32Array[][] = [];
+		const capture = (await audioStore.startCapture({ onBlock: (b) => blocks.push(b) }))!;
+		const tap = tapOf(graph().ctx);
+		const first = [new Float32Array(2048).fill(0.25), new Float32Array(2048)];
+		const second = [new Float32Array(512).fill(-0.5), new Float32Array(512)];
+		tap.post(first);
+		tap.post(second);
+		const stopping = capture.stop();
+		expect(tap.port.sent).toEqual(['flush']);
+		await stopping;
+		expect(blocks).toEqual([first, second]);
+		expect(capture.frames).toBe(2560);
+		expect(tap.inputs.size).toBe(0);
+	});
+
+	it('follows the input when you pick another one', async () => {
+		const { audioStore, graph } = await setup();
+		await audioStore.start();
+		await audioStore.startCapture(none);
+		const tap = tapOf(graph().ctx);
+		const sp = graph().input;
+		await audioStore.selectDevice(MIC_INPUT.deviceId);
+		expect(graph().input).not.toBe(sp);
+		expect([...tap.inputs]).toEqual([graph().input]);
+	});
+
+	it('lets go of a stopped tap, so the next input doesn’t feed it', async () => {
+		const { audioStore, graph } = await setup();
+		await audioStore.start();
+		const capture = (await audioStore.startCapture(none))!;
+		const tap = tapOf(graph().ctx);
+		await capture.stop();
+		await audioStore.selectDevice(MIC_INPUT.deviceId);
+		expect(tap.inputs.size).toBe(0);
+	});
+
+	it('records nothing when not listening, and says when listening has stopped', async () => {
+		const { audioStore } = await setup();
+		expect(await audioStore.startCapture(none)).toBeNull();
+		await audioStore.start();
+		const capture = (await audioStore.startCapture(none))!;
+		expect(capture.ended).toBe(false);
+		audioStore.stop();
+		expect(capture.ended).toBe(true);
+		// Stop doesn't wait for an audio thread that has gone.
+		const stopping = capture.stop();
+		await settle();
+		await expect(stopping).resolves.toBeUndefined();
+	});
+
+	it('keeps a tap that loads after Stop off the next input', async () => {
+		const { audioStore, graph } = await setup();
+		await audioStore.start();
+		const old = graph().ctx;
+		const pending = audioStore.startCapture(none);
+		audioStore.stop();
+		await pending;
+		await audioStore.start();
+		const { ctx, input } = graph();
+		expect(ctx).not.toBe(old);
+		expect(tapOf(old).inputs.size).toBe(0);
+		for (const node of input!.outputs) expect(node.context).toBe(ctx);
+	});
+});
+
 describe('Listen, Stop, switches and unplugs in any order', () => {
 	it.each(['grant', 'deny'] as const)(
 		'stays stopped when Stop comes while the permission prompt is open (%s)',

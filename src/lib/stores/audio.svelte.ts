@@ -2,14 +2,16 @@
  * Opt-in audio input for lesson steps that are waiting to hear the SP, and for the Visualizer.
  *
  * Nothing is requested until `start()` runs from a click. The input feeds AnalyserNodes (the
- * lesson meter's, and the Visualizer's scope, spectrum and left/right pair). It reaches the
- * speakers only through Monitor (`setMonitor`, audio/monitor.ts), which is off whenever listening
+ * lesson meter's, and the Visualizer's scope, spectrum and left/right pair), and the jam
+ * recorder's capture taps while it records (`startCapture`). It reaches the speakers only through
+ * Monitor (`setMonitor`, audio/monitor.ts), which is off whenever listening
  * starts and plays only an input named SP-404. Unlike the S-1, the SP can send what the computer
  * plays into it back out of its USB audio (with EXT SOURCE lit, USB In mixes it into the SP's
  * output; manual pp. 103 and 114), so Monitor also stays silent while the computer's sound output
  * is the SP itself, where the browser says so. Echo cancellation, noise suppression, and auto
  * gain are off so the analysers see the SP, not the browser's idea of a phone call.
  */
+import { createCapture, type AudioCapture, type CaptureOptions } from '#lib/audio/capture.js';
 import { MonitorRoute } from '#lib/audio/monitor.js';
 import { sustainedAbove, tempoHint, type LevelSample } from '#lib/sense/level.js';
 
@@ -97,6 +99,8 @@ class AudioInputStore {
 	#splitter: ChannelSplitterNode | null = null;
 	/** The input → speakers branch, made the first time Monitor plays. */
 	#monitorRoute: MonitorRoute | null = null;
+	/** Capture taps currently recording; reconnected when the input changes. */
+	#taps: AudioWorkletNode[] = [];
 	#timer: ReturnType<typeof setInterval> | null = null;
 	#generation = 0;
 	#samples: LevelSample[] = [];
@@ -183,6 +187,40 @@ class AudioInputStore {
 		this.#routeMonitor();
 	}
 
+	/**
+	 * Starts recording the raw input for the jam recorder: every channel, no processing, never
+	 * routed to the speakers. Taps hang off the input itself, not off Monitor's branch, so a take
+	 * holds the input once whether Monitor is on or not. Resolves to null when the input isn't
+	 * running. Recording follows the input when you pick another one, and gets nothing more once
+	 * listening stops (the capture says it has `ended`).
+	 */
+	async startCapture(options: CaptureOptions): Promise<AudioCapture | null> {
+		const ctx = this.#ctx;
+		if (!ctx || this.status !== 'running' || !this.#source) return null;
+		try {
+			return await createCapture(
+				ctx,
+				(node) => {
+					// Stop came while the tap loaded: it stays off this input and the next one.
+					if (this.#ctx !== ctx) return;
+					this.#taps = [...this.#taps, node];
+					this.#source?.connect(node);
+				},
+				(node) => {
+					this.#taps = this.#taps.filter((tap) => tap !== node);
+					try {
+						this.#source?.disconnect(node);
+					} catch {
+						// It was on an earlier input, already disconnected.
+					}
+				},
+				options
+			);
+		} catch {
+			return null;
+		}
+	}
+
 	/** Call when a lesson step opens, so a loop that is already playing does not confirm itself. */
 	arm(sustainMs = 600) {
 		this.#sustainMs = sustainMs;
@@ -197,6 +235,7 @@ class AudioInputStore {
 
 	stop() {
 		this.#generation++;
+		this.#taps = [];
 		this.#monitorRoute?.close();
 		this.#monitorRoute = null;
 		this.#teardownStream();
@@ -289,12 +328,13 @@ class AudioInputStore {
 			this.#splitter.connect(right, 1);
 			this.stereo = { left, right };
 		}
-		// Analysers only: none of them is connected to ctx.destination. The speakers get the input
-		// only through Monitor's own branch (#routeMonitor, below).
+		// Analysers and taps only: none of them is connected to ctx.destination. The speakers get the
+		// input only through Monitor's own branch (#routeMonitor, below).
 		this.#source.connect(this.#analyser);
 		this.#source.connect(this.scope);
 		this.#source.connect(this.spectrum);
 		this.#source.connect(this.#splitter);
+		for (const tap of this.#taps) this.#source.connect(tap);
 		// Named along with the connection, before any wait, so the store never names another input.
 		const settings = track?.getSettings() ?? {};
 		this.deviceId = settings.deviceId ?? deviceId ?? '';
