@@ -4,6 +4,10 @@
 - **Package Manager**: npm
 - **Add-ons**: prettier, eslint, ai-tools
 
+## Project conventions
+
+Read [AGENTS.md](./AGENTS.md). In short: every pull request that changes more than documentation runs `npm run bump -- patch|minor|major` and describes the change in `CHANGELOG.md`, and `npm run check`, `npm test` and `npm run lint` pass before it's opened.
+
 ---
 
 You are able to use the Svelte MCP server, where you have access to comprehensive Svelte 5 and SvelteKit documentation. Here's how to use the available tools effectively:

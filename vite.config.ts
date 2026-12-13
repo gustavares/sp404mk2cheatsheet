@@ -1,8 +1,13 @@
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+	// Unit tests for the pure modules and stores (`npm test`). They run in Node: no DOM, no Web Audio.
+	test: {
+		include: ['src/**/*.test.ts'],
+		environment: 'node'
+	},
 	plugins: [
 		sveltekit({
 			inspector: {

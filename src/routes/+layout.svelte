@@ -14,13 +14,18 @@
 		X,
 		Menu,
 		ExternalLink,
-		BookOpen
+		BookOpen,
+		Sparkles
 	} from '@lucide/svelte';
 	import { asset, resolve } from '$app/paths';
 	import { browser, dev } from '$app/env';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { pinnedStore } from '#lib/stores/pinned.svelte.js';
-	import { uiStore } from '#lib/stores/ui.svelte.js';
+	import { uiStore, type MainViewMode } from '#lib/stores/ui.svelte.js';
 	import { pwaStore } from '#lib/stores/pwa.svelte.js';
+	import { whatsNewStore } from '#lib/stores/whatsnew.svelte.js';
+	import { APP_VERSION } from '#lib/version.js';
 	import { lessonProgress } from '#lib/stores/lessons.svelte.js';
 	import { lessons } from '#lib/lessons/catalog.js';
 	import type { LayoutProps } from './$types';
@@ -29,6 +34,19 @@
 	let { children }: LayoutProps = $props();
 
 	let showAboutModal = $state(false);
+
+	const pageTitle = 'Roland SP-404MKII Interactive Cheat Sheet & Button Lookup';
+	/** All / My Sheet / Lessons are views of the home page; elsewhere the tabs lead back to it. */
+	const onHome = $derived(page.route.id === '/');
+	const onChangelog = $derived(page.route.id === '/changelog');
+	const documentTitle = $derived(
+		onChangelog ? `What’s new · SP-404MKII Cheat Sheet v${APP_VERSION}` : pageTitle
+	);
+
+	function showView(mode: MainViewMode) {
+		uiStore.setViewMode(mode);
+		if (!onHome) goto(resolve('/'));
+	}
 
 	function handleKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') {
@@ -41,6 +59,7 @@
 		if (browser) {
 			lessonProgress.init();
 			pwaStore.init();
+			whatsNewStore.load();
 			if ('serviceWorker' in navigator) {
 				if (dev) {
 					// In local development, automatically unregister any service worker so
@@ -85,7 +104,7 @@
 	<meta name="apple-mobile-web-app-capable" content="yes" />
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 	<link rel="apple-touch-icon" href={asset('icon-192.png')} />
-	<title>Roland SP-404MKII Interactive Cheat Sheet & Button Lookup</title>
+	<title>{documentTitle}</title>
 	<meta
 		name="description"
 		content="Fast interactive shortcut finder, hardware button filter, and hands-on lessons for the Roland SP-404MKII. Shortcuts verified against the Roland v5.50 Reference Manual."
@@ -121,7 +140,9 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<a href="#main-content" class="skip-link visually-hidden">Skip to shortcuts</a>
+<a href="#main-content" class="skip-link visually-hidden"
+	>{onHome ? 'Skip to shortcuts' : 'Skip to content'}</a
+>
 
 <header class="site-header">
 	<div class="container header-inner">
@@ -133,7 +154,22 @@
 			<div class="brand-text">
 				<div class="brand-title-row">
 					<span class="brand-model">SP-404MKII</span>
-					<span class="version-tag">v5.50</span>
+					<a
+						href={resolve('changelog/')}
+						class="version-tag"
+						class:version-tag--update={whatsNewStore.hasUpdate}
+						aria-current={onChangelog ? 'page' : undefined}
+						title={whatsNewStore.hasUpdate
+							? `Updated to v${APP_VERSION} since your last visit: see what’s new`
+							: `Cheat sheet v${APP_VERSION}: see what’s new`}
+					>
+						v{APP_VERSION}
+						{#if whatsNewStore.hasUpdate}
+							<span class="version-tag__dot" aria-hidden="true"></span>
+							<span class="visually-hidden">(updated since your last visit)</span>
+						{/if}
+						<span class="visually-hidden">— what’s new</span>
+					</a>
 				</div>
 			</div>
 		</div>
@@ -145,10 +181,10 @@
 				role="tab"
 				id="tab-all-shortcuts"
 				class="view-tab"
-				class:view-tab--active={uiStore.viewMode === 'all'}
-				aria-selected={uiStore.viewMode === 'all'}
+				class:view-tab--active={onHome && uiStore.viewMode === 'all'}
+				aria-selected={onHome && uiStore.viewMode === 'all'}
 				aria-controls="main-content"
-				onclick={() => uiStore.setViewMode('all')}
+				onclick={() => showView('all')}
 			>
 				<span>All</span>
 				<span class="view-tab__count">101</span>
@@ -159,14 +195,14 @@
 				role="tab"
 				id="tab-my-sheet"
 				class="view-tab"
-				class:view-tab--active={uiStore.viewMode === 'pinned'}
-				aria-selected={uiStore.viewMode === 'pinned'}
+				class:view-tab--active={onHome && uiStore.viewMode === 'pinned'}
+				aria-selected={onHome && uiStore.viewMode === 'pinned'}
 				aria-controls="main-content"
-				onclick={() => uiStore.setViewMode('pinned')}
+				onclick={() => showView('pinned')}
 			>
 				<Star
 					size={12}
-					class={uiStore.viewMode === 'pinned' || pinnedStore.ids.length > 0
+					class={(onHome && uiStore.viewMode === 'pinned') || pinnedStore.ids.length > 0
 						? 'star-icon star-icon--filled'
 						: 'star-icon'}
 				/>
@@ -181,10 +217,10 @@
 				role="tab"
 				id="tab-lessons"
 				class="view-tab"
-				class:view-tab--active={uiStore.viewMode === 'lessons'}
-				aria-selected={uiStore.viewMode === 'lessons'}
+				class:view-tab--active={onHome && uiStore.viewMode === 'lessons'}
+				aria-selected={onHome && uiStore.viewMode === 'lessons'}
 				aria-controls="main-content"
-				onclick={() => uiStore.setViewMode('lessons')}
+				onclick={() => showView('lessons')}
 			>
 				<BookOpen size={12} />
 				<span>Lessons</span>
@@ -232,6 +268,8 @@
 			<button type="button" class="footer-about-btn" onclick={() => (showAboutModal = true)}>
 				About & AI Disclosure
 			</button>
+			<span class="footer-dot" aria-hidden="true">·</span>
+			<a href={resolve('changelog/')} class="footer-link">What’s new in v{APP_VERSION}</a>
 			<span class="footer-dot" aria-hidden="true">·</span>
 			<a
 				href="https://github.com/gustavares/sp404mk2cheatsheet"
@@ -407,9 +445,18 @@
 					<div>
 						<div class="about-modal-title-row">
 							<h2 id="about-modal-title" class="about-modal-title">SP-404MKII Companion</h2>
-							<span class="about-version-badge">v5.50</span>
+							<a
+								href={resolve('changelog/')}
+								class="about-version-badge"
+								title="See what’s new in v{APP_VERSION}"
+								onclick={() => (showAboutModal = false)}
+							>
+								v{APP_VERSION}
+							</a>
 						</div>
-						<p class="about-modal-subtitle">Interactive Studio Reference & Cheat Sheet</p>
+						<p class="about-modal-subtitle">
+							Interactive Studio Reference & Cheat Sheet · checked against SP-404MKII firmware v5.50
+						</p>
 					</div>
 				</div>
 				<button
@@ -433,6 +480,8 @@
 							onclick={() => {
 								showAboutModal = false;
 								uiStore.openPrintModal();
+								// The print dialog lives on the cheat sheet page.
+								if (!onHome) goto(resolve('/'));
 							}}
 						>
 							<Printer size={18} class="about-action-icon" />
@@ -443,6 +492,25 @@
 								>
 							</div>
 						</button>
+
+						<a
+							href={resolve('changelog/')}
+							class="about-action-btn"
+							onclick={() => (showAboutModal = false)}
+						>
+							<Sparkles size={18} class="about-action-icon" />
+							<div class="about-action-text">
+								<span class="about-action-title">
+									What’s new
+									{#if whatsNewStore.hasUpdate}
+										<span class="about-new-chip">Updated</span>
+									{/if}
+								</span>
+								<span class="about-action-desc"
+									>Release log: what changed in each version, up to v{APP_VERSION}</span
+								>
+							</div>
+						</a>
 
 						{#if !pwaStore.isInstalled}
 							<button
@@ -703,7 +771,12 @@
 		line-height: 1;
 	}
 
+	/* The app version (package.json), linking to What's new */
 	.version-tag {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
 		font-size: 0.62rem;
 		font-weight: 700;
 		color: #94a3b8;
@@ -713,6 +786,37 @@
 		border-radius: 999px;
 		letter-spacing: 0.02em;
 		line-height: 1;
+		white-space: nowrap;
+		text-decoration: none;
+		transition:
+			color 0.15s ease,
+			border-color 0.15s ease;
+	}
+
+	/* A touch target of 24px or more around the small pill, without changing its look */
+	.version-tag::after {
+		content: '';
+		position: absolute;
+		inset: -0.45rem -0.3rem;
+	}
+
+	.version-tag:hover {
+		color: #f1f5f9;
+		border-color: #ea580c;
+	}
+
+	.version-tag--update,
+	.version-tag[aria-current='page'] {
+		color: #fdba74;
+		border-color: rgba(234, 88, 12, 0.55);
+	}
+
+	.version-tag__dot {
+		width: 0.36rem;
+		height: 0.36rem;
+		border-radius: 50%;
+		background: #f97316;
+		box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.25);
 	}
 
 	/* Recessed Segmented Hardware Switcher */
@@ -1196,6 +1300,28 @@
 		padding: 0.12rem 0.45rem;
 		border-radius: 0.3rem;
 		letter-spacing: 0.04em;
+		text-decoration: none;
+		transition: all 0.15s ease;
+	}
+
+	.about-version-badge:hover {
+		color: #fdba74;
+		background: rgba(234, 88, 12, 0.2);
+		border-color: #ea580c;
+	}
+
+	.about-new-chip {
+		margin-inline-start: 0.35rem;
+		padding: 0.08rem 0.38rem;
+		font-size: 0.6rem;
+		font-weight: 800;
+		text-transform: uppercase;
+		letter-spacing: 0.07em;
+		vertical-align: 0.1em;
+		color: #fdba74;
+		background: rgba(234, 88, 12, 0.12);
+		border: 1px solid rgba(234, 88, 12, 0.45);
+		border-radius: 999px;
 	}
 
 	.about-modal-subtitle {
@@ -1261,6 +1387,7 @@
 		color: #f1f5f9;
 		cursor: pointer;
 		text-align: left;
+		text-decoration: none;
 		transition: all 0.15s ease;
 	}
 
