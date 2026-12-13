@@ -8,6 +8,7 @@
  * looks like this instrument, and never grab some other device on its own.
  */
 import { decodeMessage, type SpHit } from '#lib/sense/decode.js';
+import { applyMirror, emptyMirror, type MirrorState } from '#lib/sense/mirror.js';
 
 export type MidiStatus = 'idle' | 'unsupported' | 'requesting' | 'denied' | 'error' | 'connected';
 
@@ -47,6 +48,10 @@ class MidiStore {
 	clockSeen = $state(false);
 	/** Faceplate ids lit by the latest hits. */
 	flashing = $state<Record<string, boolean>>({});
+	/** Faceplate ids held down right now (DJ pads that report their release). */
+	held = $state<Record<string, boolean>>({});
+	/** DJ mode, effect knob and looper values the SP has reported (sense/mirror.ts). */
+	mirror = $state<MirrorState>(emptyMirror());
 
 	#access: MIDIAccess | null = null;
 	#boundInput: MIDIInput | null = null;
@@ -65,7 +70,7 @@ class MidiStore {
 	}
 
 	get liveButtons(): string[] {
-		return Object.keys(this.flashing);
+		return [...new Set([...Object.keys(this.flashing), ...Object.keys(this.held)])];
 	}
 
 	async connect() {
@@ -156,12 +161,23 @@ class MidiStore {
 		if (this.#boundInput) {
 			this.#boundInput.onmidimessage = null;
 			this.#boundInput = null;
+			// No release or new value will come from this input: start the mirror over.
+			this.held = {};
+			this.mirror = emptyMirror();
 		}
 	}
 
 	#handleMessage = (event: MIDIMessageEvent) => {
 		const data = event.data;
 		if (!data) return;
+		const lights = applyMirror(this.mirror, data);
+		if (lights) {
+			for (const id of lights.flash) this.#flash(id);
+			for (const { id, down } of lights.hold) {
+				if (down) this.held[id] = true;
+				else delete this.held[id];
+			}
+		}
 		const hit = decodeMessage(data);
 		if (!hit) return;
 		if (hit.kind === 'clock') {

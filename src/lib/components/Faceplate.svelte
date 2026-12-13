@@ -42,6 +42,8 @@
 		showDjLabels?: boolean;
 		/** Controls the SP just played, lit on top of the step highlight. */
 		liveButtons?: string[];
+		/** Where the SP last reported a knob, 0–127: its pointer and value ring follow it. */
+		knobValues?: Partial<Record<string, number | null>>;
 		/** Manual steps: the highlighted controls don't report themselves over MIDI. */
 		hatchHighlights?: boolean;
 	}
@@ -58,6 +60,7 @@
 		showShiftLabels = false,
 		showDjLabels = false,
 		liveButtons = [],
+		knobValues = {},
 		hatchHighlights = false
 	}: Props = $props();
 
@@ -77,6 +80,11 @@
 	function press(id: string) {
 		if (guideLock) return;
 		onToggleButton(id);
+	}
+
+	/** A 0–127 knob value as an angle from the top, over a 270° sweep. */
+	function knobAngle(value: number): number {
+		return -135 + (value / 127) * 270;
 	}
 
 	function isLive(id: string): boolean {
@@ -231,6 +239,7 @@
 	<!-- Zone 1 (Top): 4 Rotary Knobs (VOLUME, CTRL 1, CTRL 2, CTRL 3) -->
 	<div class="zone-knobs" role="group" aria-label="Top Parameter Knobs">
 		{#each topKnobs as knob (knob.id)}
+			{@const value = knobValues[knob.id]}
 			<button
 				type="button"
 				class="hw-knob"
@@ -244,8 +253,26 @@
 				<span class="hw-knob__label">{knob.label}</span>
 				<svg class="hw-knob__dial" viewBox="0 0 48 48" aria-hidden="true">
 					<circle cx="24" cy="24" r="20" class="dial-outer" />
+					{#if typeof value === 'number'}
+						<circle
+							cx="24"
+							cy="24"
+							r="20"
+							class="dial-value"
+							pathLength="360"
+							stroke-dasharray="{(value / 127) * 270} 360"
+							transform="rotate(135 24 24)"
+						/>
+					{/if}
 					<circle cx="24" cy="24" r="14" class="dial-inner" />
-					<line x1="24" y1="6" x2="24" y2="16" class="dial-pointer" />
+					<line
+						x1="24"
+						y1="6"
+						x2="24"
+						y2="16"
+						class="dial-pointer"
+						transform={typeof value === 'number' ? `rotate(${knobAngle(value)} 24 24)` : undefined}
+					/>
 				</svg>
 				<span class="hw-knob__sub">{knob.sub}</span>
 			</button>
@@ -752,6 +779,13 @@
 	.hw-knob--active .dial-outer {
 		stroke: #f97316;
 		fill: #2c1d11;
+	}
+
+	.dial-value {
+		fill: none;
+		stroke: #fdba74;
+		stroke-width: 2.5;
+		stroke-linecap: round;
 	}
 
 	.dial-inner {
@@ -1323,9 +1357,10 @@
 		opacity: 0.38;
 	}
 
-	.faceplate--guide .hw-btn--live,
-	.faceplate--guide .hw-pad--live,
-	.faceplate--guide .hw-knob--live {
+	/* What the SP just played over MIDI, in lessons and on the cheat sheet alike. */
+	.hw-btn--live,
+	.hw-pad--live,
+	.hw-knob--live {
 		opacity: 1;
 		outline: 2px solid #fff7ed;
 		outline-offset: 2px;

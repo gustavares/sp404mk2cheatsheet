@@ -12,6 +12,7 @@ A fast, visual shortcut finder and hardware companion for the **Roland SP-404MKI
 - **Physical Muscle-Memory Layout:** Preserves 1:1 hardware geometry across mobile and desktop, with a thumb-zoom toggle for touch targets.
 - **Cross-Gear DAW / Slang Search:** Search using MPC, Ableton, FL Studio, or community terms (_"choke group"_, _"one shot"_, _"16 levels"_, _"lazy chop"_, _"resample bounce"_) via [`src/lib/data/aliases.json`](./src/lib/data/aliases.json).
 - **Curated Studio Sheet & PDF:** Pin go-to shortcuts into a custom sheet and export a high-density, ink-friendly 1–2 page reference table.
+- **Live from the SP:** Connect the SP-404MKII over USB MIDI (Chrome or Edge, listen only) and the faceplate lights the pads you play and turns CTRL 1–3 to the values the SP reports. A panel under it shows DJ mode levels, the crossfader and the deck buttons, effect Ctrl 1–6 per bus, and the looper. See [`src/lib/sense/mirror.ts`](./src/lib/sense/mirror.ts).
 - **Lessons:** A guided, hands-on path for a first DJ-mode set. Each step lights the matching controls on the faceplate, says what to press, and says what to listen for. Progress is saved in the browser. There is no streak and no score.
 - **Strict Verification:** 101 shortcuts with verbatim citations checked against the official Roland Reference Manual on every build. Lesson steps cite the same v5.50 manual (and the committed Ver.5.52 firmware notes) and are checked by `npm run validate:lessons`.
 
