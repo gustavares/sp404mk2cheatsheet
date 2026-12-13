@@ -6,6 +6,19 @@ Every merge to `main` deploys the site, so every merge that changes more than do
 
 Dates are the day a release reached the site, in UTC. Releases before 0.3.0 were numbered afterwards, one per deploy of this fork.
 
+## [0.5.0] - 2026-12-13 - See the SP's audio
+
+**Listen to the SP** on the cheat sheet opens a visualizer of the SP's USB audio: an oscilloscope with the note it hears, a spectrum, a spectrogram and a stereo view. It shares the input with Lessons and never plays it through your speakers. ([#6](https://github.com/gustavares/sp404mk2cheatsheet/pull/6))
+
+### Added
+
+- **Audio from the SP** under the live MIDI panel. **Listen to the SP** asks the browser for the input and picks the one named SP-404 when there is one.
+- **Scope**: the waveform, held still on a pitched sound, with 1, 2, 4 or 8 cycles, the note, frequency and cents it hears, and automatic vertical zoom.
+- **Spectrum** on a log frequency axis with peak hold, and markers on a pitched sound's fundamental and harmonics.
+- **Spectrogram**: the spectrum scrolling over time.
+- **Stereo**: a goniometer with correlation, balance and width, to see how wide a mix is and whether it cancels in mono.
+- Hints when nothing plays, when the input is quiet (with where the SP's USB OUT gain is), and when the input isn't the SP.
+
 ## [0.4.0] - 2026-12-13 - Live from the SP on the cheat sheet
 
 Connect the SP-404 over MIDI right on the cheat sheet, not only in Lessons: the drawing lights the pads you play, and a new **Live from the SP** panel under it shows DJ mode, the effect knobs and the looper as you use them. ([#5](https://github.com/gustavares/sp404mk2cheatsheet/pull/5))
