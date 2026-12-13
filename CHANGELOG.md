@@ -6,6 +6,16 @@ Every merge to `main` deploys the site, so every merge that changes more than do
 
 Dates are the day a release reached the site, in UTC. Releases before 0.3.0 were numbered afterwards, one per deploy of this fork.
 
+## [0.6.0] - 2026-12-13 - Hear the SP through your computer
+
+**Monitor**, next to the visualizer's input picker, plays the SP's USB audio through your computer's speakers or headphones. It starts off every time you listen, and stays silent when it could feed back. ([#7](https://github.com/gustavares/sp404mk2cheatsheet/pull/7))
+
+### Added
+
+- **Monitor** in **Audio from the SP** plays the SP straight to the computer's speakers or headphones, with nothing in between that adds delay. It lights green while it plays.
+- It plays only an input named SP-404, so a microphone the page fell back to can't feed back into your speakers.
+- It stays silent while the computer's sound output is the SP itself, because with **EXT SOURCE** lit the SP sends what the computer plays back out over USB. Chrome and Edge can tell; in other browsers a note asks you to check.
+
 ## [0.5.0] - 2026-12-13 - See the SP's audio
 
 **Listen to the SP** on the cheat sheet opens a visualizer of the SP's USB audio: an oscilloscope with the note it hears, a spectrum, a spectrogram and a stereo view. It shares the input with Lessons and never plays it through your speakers. ([#6](https://github.com/gustavares/sp404mk2cheatsheet/pull/6))

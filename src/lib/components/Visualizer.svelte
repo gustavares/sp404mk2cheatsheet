@@ -3,10 +3,12 @@
 	 * Under the live mirror on the cheat sheet page: the SP's USB audio as an oscilloscope
 	 * (trigger-locked, cycle zoom, pitch readout), a log-frequency spectrum, a scrolling spectrogram
 	 * and a stereo view (goniometer, correlation, balance, width), ported from the S-1 cheat sheet.
-	 * Audio comes from `audioStore`, the same opt-in input the lessons listen to: analysers only,
-	 * never routed to the speakers. The animation loop runs only while the input is open.
+	 * Audio comes from `audioStore`, the same opt-in input the lessons listen to. It reaches the
+	 * speakers only through Monitor, next to the input picker: off whenever listening starts, and
+	 * silent when it could feed back (see the store). The animation loop runs only while the input
+	 * is open.
 	 */
-	import { AudioWaveform, X } from '@lucide/svelte';
+	import { AudioWaveform, HeadphoneOff, Headphones, X } from '@lucide/svelte';
 	import { audioStore, MAX_DECIBELS, MIN_DECIBELS } from '#lib/stores/audio.svelte.js';
 	import {
 		formatCents,
@@ -65,6 +67,21 @@
 			audioStore.status === 'no-device' ||
 			audioStore.status === 'error'
 	);
+	/** Monitor is on but silent: the input isn't the SP, or the computer plays through the SP. */
+	const monitorHeld = $derived(running && audioStore.monitor && !audioStore.monitoring);
+	const monitorNote = $derived.by(() => {
+		if (!running || !audioStore.monitor) return '';
+		if (!audioStore.spSelected) {
+			return `Monitor only plays an input named SP-404, so “${audioStore.deviceLabel || 'this input'}” stays silent: a microphone would feed back into your speakers.`;
+		}
+		if (audioStore.outputIsSP) {
+			return 'This computer’s sound goes out through the SP, so Monitor stays silent: with EXT SOURCE lit, the SP would send it back out over USB and it would feed back. Choose other speakers or headphones as the computer’s sound output.';
+		}
+		if (!audioStore.outputKnown) {
+			return 'This browser doesn’t say which speakers it plays through. If they’re the SP itself (SP-404MKII-OUT), turn Monitor off: it can feed back.';
+		}
+		return '';
+	});
 	const viewTitle = $derived(VIEWS.find((v) => v.id === view)?.title ?? '');
 	const canvasLabel = $derived(
 		`${viewTitle}, from the audio input${note && view !== 'stereo' ? `, pitch ${note} ${frequency}` : ''}`
@@ -261,7 +278,7 @@
 	{#if !open}
 		<p class="viz__text">
 			Optional. See the SP’s USB audio as a waveform, spectrum, spectrogram or stereo image. The
-			browser asks to use the input; nothing plays through your speakers.
+			browser asks to use the input; nothing plays through your speakers unless you turn on Monitor.
 		</p>
 	{:else}
 		<div class="viz__bar">
@@ -279,26 +296,51 @@
 					</button>
 				{/each}
 			</div>
-			{#if running && audioStore.devices.length > 1}
-				<label class="viz__field">
-					<span>Input</span>
-					<select
-						value={audioStore.deviceId}
-						onchange={(event) => audioStore.selectDevice(event.currentTarget.value)}
-					>
-						{#if !audioStore.devices.some((device) => device.deviceId === audioStore.deviceId)}
-							<!-- The browser's default input has an id of its own ("default"), not in the list. -->
-							<option value={audioStore.deviceId}
-								>{audioStore.deviceLabel || 'Default input'}</option
+			{#if running}
+				<div class="viz__source">
+					{#if audioStore.devices.length > 1}
+						<label class="viz__field">
+							<span>Input</span>
+							<select
+								value={audioStore.deviceId}
+								onchange={(event) => audioStore.selectDevice(event.currentTarget.value)}
 							>
+								{#if !audioStore.devices.some((device) => device.deviceId === audioStore.deviceId)}
+									<!-- The browser's default input has an id of its own ("default"), not in the list. -->
+									<option value={audioStore.deviceId}
+										>{audioStore.deviceLabel || 'Default input'}</option
+									>
+								{/if}
+								{#each audioStore.devices as device (device.deviceId)}
+									<option value={device.deviceId}>{device.label}</option>
+								{/each}
+							</select>
+						</label>
+					{/if}
+					<button
+						type="button"
+						class="viz__chip viz__monitor"
+						class:viz__monitor--on={audioStore.monitoring}
+						class:viz__monitor--held={monitorHeld}
+						aria-pressed={audioStore.monitor}
+						onclick={() => audioStore.setMonitor(!audioStore.monitor)}
+						title={audioStore.monitor
+							? 'Monitor is on: the SP plays through this computer. Turn it off when you listen on the SP’s PHONES or LINE OUT.'
+							: 'Hear the SP through this computer’s speakers or headphones (Bluetooth ones add a delay you can hear). Leave it off when you listen on the SP’s PHONES or LINE OUT, or you’ll hear it twice, a little late.'}
+					>
+						{#if audioStore.monitor}
+							<Headphones size={13} />
+						{:else}
+							<HeadphoneOff size={13} />
 						{/if}
-						{#each audioStore.devices as device (device.deviceId)}
-							<option value={device.deviceId}>{device.label}</option>
-						{/each}
-					</select>
-				</label>
+						Monitor
+					</button>
+				</div>
 			{/if}
 		</div>
+		{#if monitorNote}
+			<p class="viz__monitor-note" role="status">{monitorNote}</p>
+		{/if}
 
 		<div class="viz__stage">
 			<div class="viz__screen" role="img" aria-label={canvasLabel}>
@@ -495,6 +537,27 @@
 		box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.45);
 	}
 
+	.viz__source {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem 0.6rem;
+		min-inline-size: 0;
+	}
+
+	.viz__monitor {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+	}
+
+	.viz__monitor-note {
+		margin: 0;
+		font-size: 0.72rem;
+		line-height: 1.4;
+		color: #fcd34d;
+	}
+
 	.viz__field {
 		display: inline-flex;
 		align-items: center;
@@ -676,6 +739,20 @@
 		color: #dcfce7;
 		background: rgba(74, 222, 128, 0.16);
 		border-color: rgba(74, 222, 128, 0.55);
+	}
+
+	/* Monitor playing: lit like the trace, since the SP is coming out of the speakers. */
+	.viz__monitor--on,
+	.viz__monitor--on:hover {
+		color: #052e16;
+		background: #4ade80;
+		border-color: #4ade80;
+	}
+
+	/* Monitor on but silent: the note under the bar says why. */
+	.viz__monitor--held {
+		color: #fcd34d;
+		border-color: rgba(251, 191, 36, 0.6);
 	}
 
 	.viz__hint {
